@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SDR FM Radio</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Inter:wght@300;400;600&display=swap');
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg:#0f1117; --panel:#181c26; --inset:#0b0e14;
+    --green:#39ff14; --green-dim:#1a7a08;
+    --amber:#ffb300; --red:#e05252;
+    --btn:#252b38; --btn-h:#2e3647; --border:#2a3040;
+    --text:#8a95a8; --text-hi:#d0d8e8;
+  }
+  body { background:var(--bg); display:flex; align-items:center; justify-content:center; min-height:100vh; font-family:'Inter',sans-serif; color:var(--text); }
+  .radio { width:480px; background:var(--panel); border-radius:24px; border:1px solid var(--border); padding:28px 28px 32px; box-shadow:0 0 0 1px #ffffff08 inset,0 24px 60px #000000cc; }
+  .screen { background:var(--inset); border-radius:14px; border:1px solid #0a0c10; box-shadow:0 0 0 1px #1a1f2a inset,0 2px 8px #000 inset; padding:20px 24px 18px; margin-bottom:24px; position:relative; overflow:hidden; }
+  .screen::after { content:''; position:absolute; inset:0; background:repeating-linear-gradient(to bottom,transparent 0px,transparent 3px,rgba(0,0,0,0.12) 3px,rgba(0,0,0,0.12) 4px); pointer-events:none; }
+  .freq-display { font-family:'Share Tech Mono',monospace; font-size:52px; letter-spacing:2px; color:var(--green-dim); transition:color 0.3s; line-height:1; user-select:none; }
+  .freq-display.on  { color:var(--green); text-shadow:0 0 18px #39ff1466; }
+  .freq-display.err { color:var(--red);   text-shadow:0 0 12px #e0525255; }
+  .freq-unit { font-family:'Share Tech Mono',monospace; font-size:13px; letter-spacing:4px; color:var(--text); margin-top:6px; text-transform:uppercase; }
+  .status-row { display:flex; align-items:center; gap:10px; margin-top:14px; }
+  .signal-bars { display:flex; align-items:flex-end; gap:3px; height:20px; }
+  .signal-bars span { width:5px; background:var(--green-dim); border-radius:2px; transition:background 0.2s; }
+  .signal-bars.active span { background:var(--green); }
+  .signal-bars span:nth-child(1){height:4px} .signal-bars span:nth-child(2){height:8px}
+  .signal-bars span:nth-child(3){height:13px} .signal-bars span:nth-child(4){height:18px}
+  .signal-bars span:nth-child(5){height:20px}
+  @keyframes pulse-bar { 0%,100%{opacity:1} 50%{opacity:0.4} }
+  .signal-bars.streaming span { animation:pulse-bar 1.2s ease-in-out infinite; }
+  .signal-bars.streaming span:nth-child(2){animation-delay:.15s} .signal-bars.streaming span:nth-child(3){animation-delay:.30s}
+  .signal-bars.streaming span:nth-child(4){animation-delay:.45s} .signal-bars.streaming span:nth-child(5){animation-delay:.60s}
+  .status-label { font-size:11px; letter-spacing:2px; text-transform:uppercase; color:var(--text); transition:color 0.3s; }
+  .status-label.on { color:var(--green); } .status-label.err { color:var(--red); }
+  .presets { display:flex; gap:8px; margin-bottom:20px; }
+  .preset-btn { flex:1; background:var(--btn); border:1px solid var(--border); border-radius:10px; color:var(--text-hi); font-family:'Inter',sans-serif; font-size:12px; font-weight:600; padding:10px 6px 8px; cursor:pointer; transition:background .15s,border-color .15s,color .15s; line-height:1.3; text-align:center; }
+  .preset-btn:hover { background:var(--btn-h); border-color:#3a4255; }
+  .preset-btn.active { background:#1c2d18; border-color:var(--green); color:var(--green); }
+  .preset-freq { font-size:10px; color:var(--text); margin-top:2px; }
+  .preset-btn.active .preset-freq { color:var(--green-dim); }
+  .tuner-row { display:flex; align-items:center; gap:10px; margin-bottom:20px; }
+  .tune-btn { width:44px; height:44px; border-radius:50%; background:var(--btn); border:1px solid var(--border); color:var(--text-hi); font-size:18px; cursor:pointer; display:flex; align-items:center; justify-content:center; transition:background .1s,transform .1s; user-select:none; }
+  .tune-btn:hover{background:var(--btn-h)} .tune-btn:active{transform:scale(0.93)}
+  .freq-slider { flex:1; -webkit-appearance:none; height:4px; border-radius:2px; background:linear-gradient(to right,var(--green) 0%,var(--border) 0%); outline:none; cursor:pointer; }
+  .freq-slider::-webkit-slider-thumb { -webkit-appearance:none; width:18px; height:18px; border-radius:50%; background:var(--green); box-shadow:0 0 8px #39ff1455; cursor:pointer; }
+  .freq-slider::-moz-range-thumb { width:18px; height:18px; border-radius:50%; border:none; background:var(--green); cursor:pointer; }
+  .keypad-wrap { margin-bottom:20px; }
+  .keypad-label { font-size:10px; letter-spacing:3px; text-transform:uppercase; color:var(--text); margin-bottom:8px; }
+  .keypad-input { display:flex; gap:8px; margin-bottom:10px; align-items:center; }
+  .keypad-input input { flex:1; background:var(--inset); border:1px solid var(--border); border-radius:8px; color:var(--green); font-family:'Share Tech Mono',monospace; font-size:18px; padding:8px 12px; outline:none; letter-spacing:2px; transition:border-color .2s; }
+  .keypad-input input:focus { border-color:var(--green); }
+  .go-btn { padding:8px 18px; background:#1c2d18; border:1px solid var(--green); border-radius:8px; color:var(--green); font-family:'Inter',sans-serif; font-size:13px; font-weight:600; cursor:pointer; transition:background .15s; }
+  .go-btn:hover { background:#253d1f; }
+  .keypad-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
+  .key { background:var(--btn); border:1px solid var(--border); border-radius:8px; color:var(--text-hi); font-family:'Inter',sans-serif; font-size:16px; font-weight:600; padding:12px; cursor:pointer; text-align:center; transition:background .1s,transform .1s; user-select:none; }
+  .key:hover{background:var(--btn-h)} .key:active{transform:scale(0.95)}
+  .key.del{color:var(--amber)}
+  .controls { display:flex; gap:12px; align-items:stretch; }
+  .pwr-btn { width:72px; border-radius:14px; background:var(--btn); border:1px solid var(--border); color:var(--text); font-family:'Inter',sans-serif; font-size:11px; font-weight:600; letter-spacing:2px; text-transform:uppercase; cursor:pointer; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; transition:background .15s,border-color .15s; }
+  .pwr-btn:hover{background:var(--btn-h)}
+  .pwr-btn.on { background:#1c1010; border-color:var(--red); color:var(--red); }
+  .pwr-dot { width:12px; height:12px; border-radius:50%; background:#333; transition:background .3s,box-shadow .3s; }
+  .pwr-btn.on .pwr-dot { background:var(--red); box-shadow:0 0 10px #e0525288; }
+  .vol-wrap { flex:1; background:var(--inset); border:1px solid var(--border); border-radius:14px; padding:12px 16px; display:flex; flex-direction:column; gap:8px; }
+  .vol-label { font-size:10px; letter-spacing:3px; text-transform:uppercase; }
+  .vol-slider { -webkit-appearance:none; width:100%; height:4px; border-radius:2px; background:var(--border); outline:none; cursor:pointer; }
+  .vol-slider::-webkit-slider-thumb { -webkit-appearance:none; width:16px; height:16px; border-radius:50%; background:var(--amber); cursor:pointer; box-shadow:0 0 6px #ffb30055; }
+  .vol-slider::-moz-range-thumb { width:16px; height:16px; border-radius:50%; border:none; background:var(--amber); cursor:pointer; }
+</style>
+</head>
+<body>
+<div class="radio">
+  <div class="screen">
+    <div class="freq-display" id="freqDisplay">97.500</div>
+    <div class="freq-unit">MHz · FM</div>
+    <div class="status-row">
+      <div class="signal-bars" id="signalBars"><span></span><span></span><span></span><span></span><span></span></div>
+      <span class="status-label" id="statusLabel">OFF</span>
+    </div>
+  </div>
+  <div class="presets">
+    <button class="preset-btn" onclick="selectPreset(97.5,this)">Medi 1<div class="preset-freq">97.5 MHz</div></button>
+    <button class="preset-btn" onclick="selectPreset(99.8,this)">Hit Radio<div class="preset-freq">99.8 MHz</div></button>
+    <button class="preset-btn" onclick="selectPreset(102.5,this)">2M<div class="preset-freq">102.5 MHz</div></button>
+    <button class="preset-btn" onclick="selectPreset(104.0,this)">MFM<div class="preset-freq">104.0 MHz</div></button>
+  </div>
+  <div class="tuner-row">
+    <button class="tune-btn" onclick="nudge(-0.1)">−</button>
+    <input type="range" class="freq-slider" id="freqSlider" min="87.5" max="108.0" step="0.1" value="97.5" oninput="onSlider(this.value)">
+    <button class="tune-btn" onclick="nudge(+0.1)">+</button>
+  </div>
+  <div class="keypad-wrap">
+    <div class="keypad-label">Fréquence directe</div>
+    <div class="keypad-input">
+      <input type="text" id="keyInput" placeholder="ex: 97.5" maxlength="6" onkeydown="if(event.key==='Enter') applyKeyInput()">
+      <button class="go-btn" onclick="applyKeyInput()">GO</button>
+    </div>
+    <div class="keypad-grid">
+      <button class="key" onclick="kp('1')">1</button>
+      <button class="key" onclick="kp('2')">2</button>
+      <button class="key" onclick="kp('3')">3</button>
+      <button class="key" onclick="kp('4')">4</button>
+      <button class="key" onclick="kp('5')">5</button>
+      <button class="key" onclick="kp('6')">6</button>
+      <button class="key" onclick="kp('7')">7</button>
+      <button class="key" onclick="kp('8')">8</button>
+      <button class="key" onclick="kp('9')">9</button>
+      <button class="key del" onclick="kp('DEL')">⌫</button>
+      <button class="key" onclick="kp('0')">0</button>
+      <button class="key" onclick="kp('.')">.</button>
+    </div>
+  </div>
+  <div class="controls">
+    <button class="pwr-btn" id="pwrBtn" onclick="togglePower()">
+      <div class="pwr-dot" id="pwrDot"></div>PWR
+    </button>
+    <div class="vol-wrap">
+      <div class="vol-label">Volume</div>
+      <input type="range" class="vol-slider" id="volSlider" min="0" max="2" step="0.01" value="1" oninput="setVolume(this.value)">
+    </div>
+  </div>
+</div>
+
+<script>
+  let freqMhz = 97.5;
+  let playing  = false;
+  let ws       = null;
+  let audioCtx = null;
+  let gainNode = null;
+  let volume   = 1.0;
+  let nextTime = 0;
+  const SAMPLE_RATE = 48000;
+
+  const freqDisplay = document.getElementById('freqDisplay');
+  const statusLabel = document.getElementById('statusLabel');
+  const signalBars  = document.getElementById('signalBars');
+  const freqSlider  = document.getElementById('freqSlider');
+  const pwrBtn      = document.getElementById('pwrBtn');
+
+  function setStatus(s) {
+    const map = {
+      off:     { label:'OFF',        cls:'',    bars:'' },
+      connect: { label:'CONNEXION…', cls:'on',  bars:'streaming' },
+      on:      { label:'EN DIRECT',  cls:'on',  bars:'streaming active' },
+      error:   { label:'ERREUR',     cls:'err', bars:'' },
+    };
+    const m = map[s] || map.off;
+    statusLabel.textContent  = m.label;
+    statusLabel.className    = 'status-label ' + m.cls;
+    freqDisplay.className    = 'freq-display '  + m.cls;
+    signalBars.className     = 'signal-bars '   + m.bars;
+  }
+
+  function updateDisplay(f) {
+    freqDisplay.textContent = parseFloat(f).toFixed(3);
+    freqSlider.value = f;
+    const pct = ((f - 87.5) / (108.0 - 87.5)) * 100;
+    freqSlider.style.background =
+      `linear-gradient(to right, var(--green) ${pct}%, var(--border) ${pct}%)`;
+  }
+
+  function setFreq(f) {
+    f = Math.round(parseFloat(f) * 10) / 10;
+    if (isNaN(f) || f < 87.5 || f > 108.0) return;
+    freqMhz = f;
+    updateDisplay(f);
+    if (playing) restartStream();
+  }
+
+  function nudge(d)      { setFreq(freqMhz + d); }
+  function onSlider(v)   { setFreq(parseFloat(v)); }
+  function selectPreset(f, btn) {
+    document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    setFreq(f);
+  }
+
+  function kp(k) {
+    const inp = document.getElementById('keyInput');
+    if (k === 'DEL') { inp.value = inp.value.slice(0,-1); return; }
+    inp.value += k;
+  }
+  function applyKeyInput() {
+    const v = document.getElementById('keyInput').value.trim();
+    if (v) setFreq(v);
+    document.getElementById('keyInput').value = '';
+  }
+
+  // ── Audio WebSocket ────────────────────────────────────────────────────────
+  function togglePower() {
+    if (!playing) startStream();
+    else          stopStream();
+  }
+
+  function startStream() {
+    playing = true;
+    pwrBtn.classList.add('on');
+    setStatus('connect');
+
+    // AudioContext
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: SAMPLE_RATE });
+    gainNode = audioCtx.createGain();
+    gainNode.gain.value = volume;
+    gainNode.connect(audioCtx.destination);
+    nextTime = audioCtx.currentTime + 0.1;
+
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    ws = new WebSocket(`${proto}://${location.host}/ws?freq=${freqMhz}`);
+    ws.binaryType = 'arraybuffer';
+
+    ws.onopen = () => setStatus('on');
+
+    ws.onmessage = (evt) => {
+      const pcm = new Float32Array(evt.data);
+      const buf = audioCtx.createBuffer(1, pcm.length, SAMPLE_RATE);
+      buf.copyToChannel(pcm, 0);
+
+      const src = audioCtx.createBufferSource();
+      src.buffer = buf;
+      src.connect(gainNode);
+
+      // Scheduling pour lecture sans coupure
+      const now = audioCtx.currentTime;
+      if (nextTime < now) nextTime = now + 0.05;
+      src.start(nextTime);
+      nextTime += buf.duration;
+    };
+
+    ws.onerror = () => setStatus('error');
+    ws.onclose = () => { if (playing) setStatus('error'); };
+  }
+
+  function stopStream() {
+    playing = false;
+    if (ws)       { ws.close(); ws = null; }
+    if (audioCtx) { audioCtx.close(); audioCtx = null; }
+    nextTime = 0;
+    pwrBtn.classList.remove('on');
+    setStatus('off');
+  }
+
+  function restartStream() {
+    if (ws)       { ws.close(); ws = null; }
+    if (audioCtx) { audioCtx.close(); audioCtx = null; }
+    nextTime = 0;
+    setTimeout(startStream, 300);
+  }
+
+  function setVolume(v) {
+    volume = parseFloat(v);
+    if (gainNode) gainNode.gain.value = volume;
+  }
+
+  updateDisplay(freqMhz);
+  setStatus('off');
+</script>
+</body>
+</html>
